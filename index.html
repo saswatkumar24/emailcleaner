@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Email List Cleaner</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+    textarea { width: 100%; height: 150px; margin-bottom: 10px; }
+    button { padding: 10px 20px; margin: 5px; cursor: pointer; }
+    .tab { margin-top: 20px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    th { background: #eee; }
+    .pagination { margin-top: 10px; }
+    .pagination button { margin: 2px; }
+  .cleaned-bg { background: #e6ffe6; }
+  .removed-bg { background: #ffe6e6; }
+  </style>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const emailInput = document.getElementById("emailInput");
+      const fileInput = document.getElementById("fileInput");
+      const cleanBtn = document.getElementById("cleanBtn");
+      const cleanedTable = document.getElementById("cleanedTable");
+      const removedTable = document.getElementById("removedTable");
+      const cleanedPagination = document.getElementById("cleanedPagination");
+      const removedPagination = document.getElementById("removedPagination");
+
+      let cleanedEmails = [];
+      let removedEmails = [];
+      const pageSize = 100;
+
+      // Disable right-click + F12
+      document.addEventListener("contextmenu", e => e.preventDefault());
+      document.onkeydown = e => {
+        if (e.key === "F12" || (e.ctrlKey && e.shiftKey && ["I","J","C"].includes(e.key))) {
+          e.preventDefault();
+        }
+      };
+
+      function validateEmailStructure(email) {
+        // Stricter regex: only allows standard email characters before @
+        const re = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+        return re.test(email);
+      }
+
+      async function hasMXRecord(domain) {
+        try {
+          const res = await fetch(`https://dns.google/resolve?name=${domain}&type=MX`);
+          const data = await res.json();
+          return data.Answer && data.Answer.length > 0;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      async function cleanEmails(emails) {
+        cleanedEmails = [];
+        removedEmails = [];
+
+        for (let email of emails) {
+          email = email.trim();
+          if (!email) continue;
+
+          if (!validateEmailStructure(email)) {
+            removedEmails.push({ email, reason: "Invalid email format" });
+            continue;
+          }
+
+          const domain = email.split("@")[1];
+          const mx = await hasMXRecord(domain);
+          if (!mx) {
+            removedEmails.push({ email, reason: "Domain has no MX record" });
+          } else {
+            cleanedEmails.push(email);
+          }
+        }
+
+        renderTables();
+      }
+
+      function renderTables() {
+        renderTable(cleanedTable, cleanedEmails, cleanedPagination, true);
+        renderTable(removedTable, removedEmails, removedPagination, false);
+      }
+
+      function renderTable(table, data, paginationEl, isCleaned) {
+        table.innerHTML = "";
+        paginationEl.innerHTML = "";
+
+        if (data.length === 0) {
+          table.innerHTML = "<tr><td>No data</td></tr>";
+          table.className = isCleaned ? "cleaned-bg" : "removed-bg";
+          return;
+        }
+
+        const pages = Math.ceil(data.length / pageSize);
+        let currentPage = 1;
+
+        function showPage(page) {
+          table.innerHTML = "";
+          const start = (page - 1) * pageSize;
+          const end = start + pageSize;
+          const slice = data.slice(start, end);
+
+          if (isCleaned) {
+            table.className = "cleaned-bg";
+            table.innerHTML = "<tr><th>Email</th></tr>";
+            slice.forEach(e => {
+              table.innerHTML += `<tr><td>${e}</td></tr>`;
+            });
+          } else {
+            table.className = "removed-bg";
+            table.innerHTML = "<tr><th>Email</th><th>Reason</th></tr>";
+            slice.forEach(e => {
+              table.innerHTML += `<tr><td>${e.email}</td><td>${e.reason}</td></tr>`;
+            });
+          }
+
+          paginationEl.innerHTML = "";
+          for (let i = 1; i <= pages; i++) {
+            const btn = document.createElement("button");
+            btn.textContent = i;
+            btn.onclick = () => showPage(i);
+            paginationEl.appendChild(btn);
+          }
+        }
+
+        showPage(currentPage);
+      }
+
+      cleanBtn.addEventListener("click", async () => {
+        let emails = emailInput.value.split("\n");
+        await cleanEmails(emails);
+      });
+
+      fileInput.addEventListener("change", e => {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = evt => {
+            emailInput.value = evt.target.result;
+          };
+          reader.readAsText(file);
+        }
+      });
+    });
+  </script>
+</head>
+<body>
+  <h2>Email List Cleaner</h2>
+  <p>Paste emails below or upload a CSV file:</p>
+  <textarea id="emailInput" placeholder="Enter one email per line..."></textarea><br>
+  <input type="file" id="fileInput" accept=".csv"><br>
+  <button id="cleanBtn">Clean List</button>
+
+  <div class="tab">
+    <h3>Cleaned List</h3>
+    <table id="cleanedTable"></table>
+    <div class="pagination" id="cleanedPagination"></div>
+  </div>
+
+  <div class="tab">
+    <h3>Removed List (with reasons)</h3>
+    <table id="removedTable"></table>
+    <div class="pagination" id="removedPagination"></div>
+  </div>
+</body>
+</html>
